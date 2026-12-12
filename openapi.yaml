@@ -1,0 +1,3677 @@
+openapi: 3.0.3
+info:
+  title: Lokalizace.net API (MCP)
+  version: 1.0.0
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        JWT token autentizace.
+        Přidej header: `Authorization: Bearer <accessToken>`
+
+        Získej token: POST /api/auth/login
+    sessionAuth:
+      type: apiKey
+      in: cookie
+      name: auth-session
+      description: |
+        Session cookie pro webové rozhraní.
+        Automaticky nastavena při přihlášení na webu.
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+          description: Název chyby
+        message:
+          type: string
+          description: Popis chyby
+    SearchResult:
+      type: object
+      properties:
+        type:
+          type: string
+          enum:
+            - game
+            - team
+            - news
+            - user
+            - article
+            - update
+          description: Typ výsledku
+        id:
+          type: integer
+        name:
+          type: string
+        slug:
+          type: string
+        username:
+          type: string
+        description:
+          type: string
+        gameId:
+          type: integer
+        gameName:
+          type: string
+    Game:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        slug:
+          type: string
+        description:
+          type: string
+        thumbnail:
+          type: string
+          nullable: true
+        teamId:
+          type: integer
+        approvalStatus:
+          type: string
+          enum:
+            - pending
+            - approved
+            - rejected
+        status:
+          type: string
+          enum:
+            - draft
+            - published
+        rating:
+          type: number
+          format: float
+          nullable: true
+        totalRatings:
+          type: integer
+    GameUpdate:
+      type: object
+      properties:
+        id:
+          type: integer
+        content:
+          type: string
+          description: Obsah aktualizace (markdown)
+        type:
+          type: string
+          enum:
+            - manual
+            - file_upload
+          description: Typ aktualizace
+        createdAt:
+          type: string
+          format: date-time
+        userId:
+          type: integer
+        gameId:
+          type: integer
+        authorUsername:
+          type: string
+        authorAvatar:
+          type: string
+          nullable: true
+    Topic:
+      type: object
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        content:
+          type: string
+          description: Obsah tématu (HTML z WYSIWYG editoru)
+        authorId:
+          type: integer
+        gameId:
+          type: integer
+          nullable: true
+        appSlug:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+        pinned:
+          type: boolean
+        locked:
+          type: boolean
+        authorUsername:
+          type: string
+        replyCount:
+          type: integer
+    TopicReply:
+      type: object
+      properties:
+        id:
+          type: integer
+        content:
+          type: string
+        authorId:
+          type: integer
+        topicId:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        authorUsername:
+          type: string
+        authorAvatar:
+          type: string
+          nullable: true
+    Notification:
+      type: object
+      properties:
+        id:
+          type: integer
+        type:
+          type: string
+          description: |
+            Typy notifikací:
+            - team_approved, team_rejected
+            - game_approved, game_rejected
+            - file_approved, file_rejected
+            - news_permission_approved, news_permission_rejected
+            - admin_* (pro administrátory)
+        message:
+          type: string
+        link:
+          type: string
+          nullable: true
+        read:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        teamName:
+          type: string
+          nullable: true
+        teamSlug:
+          type: string
+          nullable: true
+        gameName:
+          type: string
+          nullable: true
+        gameSlug:
+          type: string
+          nullable: true
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+        username:
+          type: string
+        email:
+          type: string
+          format: email
+        role:
+          type: string
+          enum:
+            - user
+            - moderator
+            - admin
+        avatar:
+          type: string
+          nullable: true
+        bio:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+paths:
+  /search:
+    get:
+      summary: Globální vyhledávání
+      description: |
+        Vyhledává ve všech typech obsahu platformy (case-insensitive).
+        Vrací maximálně 15 výsledků napříč všemi typy.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: Hledaný výraz (minimálně 2 znaky)
+          schema:
+            type: string
+            minLength: 2
+            example: Baldur
+      responses:
+        "200":
+          description: Úspěšné vyhledávání
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  results:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SearchResult"
+              examples:
+                success:
+                  value:
+                    results:
+                      - type: game
+                        id: 2
+                        name: Baldur's Gate 3
+                        slug: baldurs-gate-3
+                      - type: article
+                        id: 5
+                        name: Baldur's Gate 3 - Veřejná verze
+                        slug: bg3-verze
+        "400":
+          description: Neplatný dotaz (query příliš krátké)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /search-users:
+    get:
+      summary: Vyhledávání uživatelů
+      description: Vyhledává uživatele podle username (vyžaduje přihlášení)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+            example: john
+      responses:
+        "200":
+          description: Seznam uživatelů
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  users:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                        username:
+                          type: string
+                        avatar:
+                          type: string
+                          nullable: true
+        "401":
+          description: Nepřihlášený uživatel
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /search-users-messages:
+    get:
+      summary: Vyhledávání uživatelů pro zprávy
+      description: Vyhledává uživatele pro odeslání zprávy (vyloučí aktuálního uživatele)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Seznam uživatelů
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  users:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/User"
+        "401":
+          description: Nepřihlášený uživatel
+  /favorites:
+    get:
+      summary: Seznam oblíbených her
+      description: |
+        Vrátí seznam oblíbených her přihlášeného uživatele.
+        Zobrazí pouze schválené hry a týmy.
+        Maximum 50 výsledků, řazeno od nejnovějších.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Seznam oblíbených her
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  favorites:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                          description: ID hry
+                        name:
+                          type: string
+                          description: Název hry
+                        slug:
+                          type: string
+                          description: URL slug hry
+                        thumbnail:
+                          type: string
+                          nullable: true
+                          description: Cesta k náhledovému obrázku
+                        status:
+                          type: string
+                          description: Stav lokalizace
+                        translatePercent:
+                          type: integer
+                          description: Procento překladu
+                        teamName:
+                          type: string
+                          description: Název týmu
+                        teamSlug:
+                          type: string
+                          description: URL slug týmu
+        "401":
+          description: Nepřihlášený uživatel
+    post:
+      summary: Přidat hru do oblíbených
+      description: >
+        Přidá hru do oblíbených. Pokud už v oblíbených je, vrátí úspěch bez
+        duplicity.
+
+        Kontroluje limit oblíbených dle předplatného.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - gameId
+              properties:
+                gameId:
+                  type: integer
+                  description: ID hry k přidání
+                  example: 42
+      responses:
+        "200":
+          description: Hra byla přidána do oblíbených (nebo již byla)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+        "400":
+          description: Neplatné ID hry
+        "401":
+          description: Nepřihlášený uživatel
+        "403":
+          description: Dosažen limit oblíbených her (vyžaduje vyšší předplatné)
+        "404":
+          description: Hra nenalezena
+    delete:
+      summary: Odebrat hru z oblíbených
+      description: Odebere hru z oblíbených přihlášeného uživatele.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - gameId
+              properties:
+                gameId:
+                  type: integer
+                  description: ID hry k odebrání
+                  example: 42
+      responses:
+        "200":
+          description: Hra byla odebrána z oblíbených
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+        "400":
+          description: Neplatné ID hry
+        "401":
+          description: Nepřihlášený uživatel
+        "404":
+          description: Hra není v oblíbených
+  /games/{gameId}/rating:
+    post:
+      summary: Ohodnotit lokalizaci
+      description: |
+        Přidá nebo aktualizuje hodnocení lokalizace.
+        Uživatel může hodnotit 1-5 hvězdiček.
+        Pokud již hodnotil, hodnocení se aktualizuje.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          description: ID lokalizace
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - rating
+              properties:
+                rating:
+                  type: integer
+                  minimum: 1
+                  maximum: 5
+                  example: 5
+      responses:
+        "200":
+          description: Hodnocení bylo uloženo
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  averageRating:
+                    type: number
+                    format: float
+                  totalRatings:
+                    type: integer
+        "400":
+          description: Neplatné hodnocení (mimo rozsah 1-5)
+        "401":
+          description: Nepřihlášený uživatel
+        "404":
+          description: Hra nenalezena
+  /games/{gameId}/favorite:
+    post:
+      summary: Přidat/odebrat z oblíbených
+      description: |
+        Toggle operace - pokud je hra v oblíbených, odebere ji.
+        Pokud není, přidá ji.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Oblíbené bylo aktualizováno
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  isFavorite:
+                    type: boolean
+                    description: Nový stav (true = přidáno, false = odebráno)
+        "401":
+          description: Nepřihlášený uživatel
+        "404":
+          description: Hra nenalezena
+  /games/{gameId}/topics:
+    get:
+      summary: Seznam témat diskuze hry
+      description: Získá všechna témata diskuze pro danou hru (seřazeno podle pinned a data)
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Seznam témat
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  topics:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Topic"
+        "404":
+          description: Hra nenalezena
+    post:
+      summary: Vytvořit nové téma diskuze
+      description: |
+        Vytvoří nové diskuzní téma pro hru.
+        Obsah je HTML z WYSIWYG editoru.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - title
+                - content
+              properties:
+                title:
+                  type: string
+                  minLength: 3
+                  maxLength: 200
+                content:
+                  type: string
+                  minLength: 10
+      responses:
+        "201":
+          description: Téma bylo vytvořeno
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  topicId:
+                    type: integer
+        "400":
+          description: Neplatná data (krátký title/content)
+        "401":
+          description: Nepřihlášený uživatel
+        "404":
+          description: Hra nenalezena
+  /games/{gameId}/topics/{topicId}:
+    delete:
+      summary: Smazat téma diskuze
+      description: |
+        Smaže diskuzní téma.
+        Může smazat pouze autor tématu nebo admin/moderátor.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: topicId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Téma bylo smazáno
+        "401":
+          description: Nepřihlášený uživatel
+        "403":
+          description: Nedostatečná oprávnění (nejsi autor ani admin)
+        "404":
+          description: Téma nenalezeno
+  /games/{gameId}/updates:
+    get:
+      summary: Seznam aktualizací hry
+      description: Získá všechny aktualizace pro danou hru (changelog)
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Seznam aktualizací
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  updates:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/GameUpdate"
+        "404":
+          description: Hra nenalezena
+    post:
+      summary: Přidat aktualizaci
+      description: |
+        Přidá novou aktualizaci k lokalizaci.
+        Může přidat pouze člen týmu, který hru vytvořil.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - content
+                - type
+              properties:
+                content:
+                  type: string
+                  description: Obsah aktualizace (markdown)
+                type:
+                  type: string
+                  enum:
+                    - manual
+                    - file_upload
+      responses:
+        "201":
+          description: Aktualizace byla přidána
+        "401":
+          description: Nepřihlášený uživatel
+        "403":
+          description: Nejsi členem týmu
+        "404":
+          description: Hra nenalezena
+  /games/{gameId}/updates/{updateId}:
+    delete:
+      summary: Smazat aktualizaci
+      description: |
+        Smaže aktualizaci hry.
+        Může smazat pouze člen týmu nebo admin.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: updateId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Aktualizace byla smazána
+        "401":
+          description: Nepřihlášený uživatel
+        "403":
+          description: Nedostatečná oprávnění
+        "404":
+          description: Aktualizace nenalezena
+  /apps/all/topics:
+    get:
+      summary: Všechna témata napříč aplikacemi
+      description: Získá témata ze všech aplikací (napříč celou platformou)
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+      responses:
+        "200":
+          description: Seznam témat
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  topics:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Topic"
+  /apps/all/topics/{id}:
+    get:
+      summary: Detail tématu
+      description: Získá detail tématu včetně všech odpovědí
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Detail tématu
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  topic:
+                    $ref: "#/components/schemas/Topic"
+                  replies:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/TopicReply"
+        "404":
+          description: Téma nenalezeno
+  /apps/all/topics/{id}/replies:
+    post:
+      summary: Přidat odpověď
+      description: Přidá odpověď k tématu
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - content
+              properties:
+                content:
+                  type: string
+                  minLength: 1
+      responses:
+        "201":
+          description: Odpověď byla přidána
+        "400":
+          description: Prázdný obsah
+        "401":
+          description: Nepřihlášený uživatel
+        "404":
+          description: Téma nenalezeno
+  /apps/{slug}/topics:
+    get:
+      summary: Témata konkrétní aplikace
+      description: Získá témata pro konkrétní aplikaci podle slug
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          description: Slug aplikace (např. "lokalizator", "patcher")
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Seznam témat
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  topics:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Topic"
+        "404":
+          description: Aplikace nenalezena
+    post:
+      summary: Vytvořit nové téma
+      description: Vytvoří nové téma pro aplikaci
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - title
+                - content
+              properties:
+                title:
+                  type: string
+                  minLength: 3
+                  maxLength: 200
+                content:
+                  type: string
+                  minLength: 10
+      responses:
+        "201":
+          description: Téma bylo vytvořeno
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  topicId:
+                    type: integer
+        "400":
+          description: Neplatná data
+        "401":
+          description: Nepřihlášený uživatel
+        "404":
+          description: Aplikace nenalezena
+  /apps/topics/{id}:
+    delete:
+      summary: Smazat téma
+      description: |
+        Smaže téma aplikace.
+        Může smazat pouze autor nebo admin/moderátor.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Téma bylo smazáno
+        "401":
+          description: Nepřihlášený uživatel
+        "403":
+          description: Nedostatečná oprávnění
+        "404":
+          description: Téma nenalezeno
+  /apps/topics/{id}/replies:
+    post:
+      summary: Přidat odpověď
+      description: Přidá odpověď k tématu aplikace
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - content
+              properties:
+                content:
+                  type: string
+      responses:
+        "201":
+          description: Odpověď byla přidána
+        "401":
+          description: Nepřihlášený uživatel
+        "404":
+          description: Téma nenalezeno
+  /notifications:
+    get:
+      summary: Seznam notifikací
+      description: |
+        Získá notifikace přihlášeného uživatele.
+        Seřazeno podle data (nejnovější první).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          description: Maximální počet notifikací
+          schema:
+            type: integer
+            default: 10
+            maximum: 100
+      responses:
+        "200":
+          description: Seznam notifikací
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  notifications:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Notification"
+        "401":
+          description: Nepřihlášený uživatel
+    post:
+      summary: Označit notifikace jako přečtené
+      description: |
+        Označí notifikace jako přečtené.
+        Podporuje dvě akce: markRead (jedna notifikace) a markAllRead (všechny).
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - action
+              properties:
+                action:
+                  type: string
+                  enum:
+                    - markRead
+                    - markAllRead
+                notificationId:
+                  type: integer
+                  description: ID notifikace (vyžadováno pro markRead)
+            examples:
+              markOne:
+                value:
+                  action: markRead
+                  notificationId: 123
+              markAll:
+                value:
+                  action: markAllRead
+      responses:
+        "200":
+          description: Notifikace byly aktualizovány
+        "400":
+          description: Neplatná akce nebo chybí notificationId
+        "401":
+          description: Nepřihlášený uživatel
+  /unread-messages:
+    get:
+      summary: Počet nepřečtených zpráv
+      description: Získá počet nepřečtených zpráv pro přihlášeného uživatele
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Počet nepřečtených zpráv
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count:
+                    type: integer
+                    example: 5
+        "401":
+          description: Nepřihlášený uživatel
+  /upload-editor-image:
+    post:
+      summary: Nahrát obrázek z editoru
+      description: |
+        Nahraje obrázek z WYSIWYG editoru.
+
+        Omezení:
+        - Maximální velikost: 5 MB
+        - Povolené typy: image/jpeg, image/png, image/gif, image/webp
+        - Soubory jsou ukládány na server s bezpečným názvem
+
+        **Rate limit**: 10 požadavků/minutu
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Soubor obrázku
+      responses:
+        "200":
+          description: Obrázek byl nahrán
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url:
+                    type: string
+                    description: URL nahraného obrázku
+                    example: /uploads/editor/abc123.jpg
+        "400":
+          description: Neplatný soubor (špatný typ nebo velikost)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Nepřihlášený uživatel
+        "429":
+          description: Příliš mnoho požadavků (rate limit)
+  /download/{id}:
+    get:
+      summary: Stáhnout soubor lokalizace
+      description: |
+        Stáhne soubor lokalizace podle ID.
+        Soubor je stažen s originálním názvem.
+
+        **Bezpečnost**:
+        - Soubory jsou uloženy mimo webroot
+        - Path traversal ochrana
+        - Virus scanning (v produkci)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: ID souboru
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Soubor ke stažení
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+          headers:
+            Content-Disposition:
+              description: Název souboru
+              schema:
+                type: string
+                example: attachment; filename="localization.zip"
+        "404":
+          description: Soubor nenalezen
+  /deletion-requests:
+    post:
+      summary: Vytvořit žádost o smazání
+      description: >
+        Vytvoří žádost o smazání obsahu.
+
+        Uživatel může požádat o smazání vlastního obsahu nebo hlásit nevhodný
+        obsah.
+
+
+        Důvody mohou být:
+
+        - "Vlastní žádost" - chci smazat svůj obsah
+
+        - "Nevhodný obsah" - hlášení nevhodného obsahu
+
+        - "Spam"
+
+        - "Duplicita"
+
+        - Jiný důvod
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - type
+                - entityId
+                - reason
+              properties:
+                type:
+                  type: string
+                  enum:
+                    - game
+                    - team
+                    - news
+                    - file
+                  description: Typ entity ke smazání
+                entityId:
+                  type: integer
+                  description: ID entity
+                reason:
+                  type: string
+                  description: Důvod smazání
+                  minLength: 10
+            example:
+              type: game
+              entityId: 123
+              reason: Tato lokalizace je zastaralá a není již podporovaná.
+      responses:
+        "201":
+          description: Žádost byla vytvořena
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  requestId:
+                    type: integer
+        "400":
+          description: Neplatná žádost (chybí pole nebo krátký důvod)
+        "401":
+          description: Nepřihlášený uživatel
+        "404":
+          description: Entity nenalezena
+  /categories:
+    get:
+      summary: Seznam herních kategorií
+      description: |
+        Vrátí seznam všech herních kategorií.
+        Veřejný endpoint, nevyžaduje autentizaci.
+      responses:
+        "200":
+          description: Seznam kategorií
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  categories:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                        name:
+                          type: string
+                        slug:
+                          type: string
+  /games:
+    get:
+      summary: Seznam všech lokalizací
+      description: >
+        Získá seznam všech schválených lokalizací.
+
+        Veřejný endpoint - JWT NENÍ vyžadován.
+
+
+        **Pozn.:** Filtr `status=draft` vyžaduje JWT autentizaci a vrátí pouze
+        drafty
+
+        z týmů, kde je přihlášený uživatel členem nebo vlastníkem.
+      parameters:
+        - name: status
+          in: query
+          description: Filtr podle statusu. Pro `draft` je vyžadován JWT token.
+          schema:
+            type: string
+            enum:
+              - draft
+              - translating
+              - alpha
+              - open_beta
+              - public
+        - name: search
+          in: query
+          description: Vyhledávání podle názvu
+          schema:
+            type: string
+        - name: teamId
+          in: query
+          description: Filtr podle týmu
+          schema:
+            type: integer
+        - name: limit
+          in: query
+          description: Počet výsledků (max 100)
+          schema:
+            type: integer
+            default: 20
+            maximum: 100
+        - name: page
+          in: query
+          description: Číslo stránky
+          schema:
+            type: integer
+            default: 1
+            minimum: 1
+      responses:
+        "200":
+          description: Seznam lokalizací
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  games:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Game"
+                  total:
+                    type: integer
+                  limit:
+                    type: integer
+                  page:
+                    type: integer
+                  totalPages:
+                    type: integer
+        "500":
+          description: Chyba serveru
+    post:
+      summary: Vytvoření nové lokalizace
+      description: >
+        Vytvoří novou lokalizaci hry.
+
+        User může vytvořit hru POUZE pro tým, kde je owner nebo admin member.
+
+        Povinný je popis hry (`story`, aspoň 150 znaků čistého textu) a obal
+
+        (`thumbnail`, cesta k nahranému souboru `/uploads/...`). API nahrávání
+
+        obrázků nenabízí – projekt s obalem se zakládá na webu
+        (`/localizations/new`).
+
+        **Vyžaduje JWT autentizaci**.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - slug
+                - teamId
+                - story
+                - thumbnail
+              properties:
+                name:
+                  type: string
+                  description: Název hry
+                slug:
+                  type: string
+                  description: URL slug (unikátní)
+                teamId:
+                  type: integer
+                  description: ID týmu
+                story:
+                  type: string
+                  description: Popis hry (HTML), aspoň 150 znaků čistého textu
+                thumbnail:
+                  type: string
+                  description: Obal hry – cesta k nahranému souboru (/uploads/...)
+                youtubeLink:
+                  type: string
+                  description: YouTube video link
+                category1Id:
+                  type: integer
+                  description: Primární kategorie
+                category2Id:
+                  type: integer
+                  description: Sekundární kategorie
+      responses:
+        "201":
+          description: Hra byla vytvořena
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  gameId:
+                    type: integer
+                  message:
+                    type: string
+        "400":
+          description: |
+            Chybí povinná pole, slug již existuje, popis je kratší než 150 znaků
+            nebo chybí obal. Odpověď obsahuje `error`, `field` a `helpUrl`.
+        "401":
+          description: Nepřihlášený uživatel
+        "403":
+          description: Nemáš oprávnění vytvořit hru pro tento tým
+        "404":
+          description: Tým nenalezen
+        "500":
+          description: Chyba serveru
+  /me/games:
+    get:
+      summary: Moje projekty
+      description: >
+        Projekty týmů, kde je přihlášený uživatel vlastníkem nebo členem,
+
+        včetně rozpracovaných a neschválených. Bez dlouhých textů (popis,
+        návod).
+
+        `teamRole` = role uživatele v týmu (owner, admin, member, …).
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Seznam projektů
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  games:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                        name:
+                          type: string
+                        slug:
+                          type: string
+                        status:
+                          type: string
+                        approvalStatus:
+                          type: string
+                        translatePercent:
+                          type: integer
+                        correctionPercent:
+                          type: integer
+                        testingPercent:
+                          type: integer
+                        teamId:
+                          type: integer
+                        teamName:
+                          type: string
+                        teamRole:
+                          type: string
+                        updatedAt:
+                          type: string
+                          format: date-time
+                  total:
+                    type: integer
+        "401":
+          description: Nepřihlášený uživatel
+  /games/{gameId}/files:
+    get:
+      summary: Soubory projektu (pro editora)
+      description: |
+        Všechny soubory projektu včetně neschválených a slug projektu
+        (potřebný pro /api/upload-chunk). Vyžaduje právo projekt upravovat.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          description: ID projektu
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Projekt a jeho soubory
+        "401":
+          description: Nepřihlášený uživatel
+        "403":
+          description: Nemáte oprávnění upravovat tento projekt
+        "404":
+          description: Projekt nenalezen
+    post:
+      summary: Přidat nahraný soubor k projektu
+      description: >
+        Zapíše k projektu soubor nahraný po částech přes `/api/upload-chunk`
+
+        (`filePath` = `path` z odpovědi posledního chunku). Vytvoří aktualizaci,
+
+        přičte body a pošle notifikace. U admina, moderátora a důvěryhodného
+        týmu
+
+        je soubor rovnou schválený, jinak čeká na schválení.
+
+        Pro nahrání souboru z disku přes MCP použij nástroj `upload_game_file`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          description: ID projektu
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - filePath
+                - version
+              properties:
+                filePath:
+                  type: string
+                  description: Cesta z upload-chunk, např. /downloads/<slug>/<soubor>.zip
+                version:
+                  type: string
+                  description: Verze lokalizace, např. 1.2.0
+                installType:
+                  type: string
+                  enum:
+                    - patch
+                    - insert
+                    - patch_insert
+                    - special
+                    - unknown
+                  description: Typ instalace (výchozí insert)
+                updateNote:
+                  type: string
+                  description: Co je nového (HTML)
+                vipOnly:
+                  type: boolean
+                  description: Jen pro VIP (smí nastavit jen admin)
+      responses:
+        "201":
+          description: Soubor přidán (fileId, approvalStatus, message)
+        "400":
+          description: Neplatná data nebo cesta k souboru
+        "401":
+          description: Nepřihlášený uživatel
+        "403":
+          description: Nemáte oprávnění upravovat tento projekt
+        "404":
+          description: Projekt nebo nahraný soubor nenalezen
+  /games/{gameId}/files/{fileId}:
+    delete:
+      summary: Smazat soubor projektu
+      description: Smaže soubor projektu z databáze i z disku.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: fileId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Soubor smazán
+        "403":
+          description: Nemáte oprávnění upravovat tento projekt
+        "404":
+          description: Soubor nenalezen nebo nepatří k projektu
+  /games/{gameId}/files/{fileId}/default:
+    post:
+      summary: Přepnout výchozí soubor projektu
+      description: |
+        Nastaví soubor jako výchozí pro rychlou instalaci. Opakované volání
+        na výchozí soubor výchozí zruší (pak se nabízí nejnovější verze).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: fileId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Výchozí soubor přepnut (isDefault, message)
+        "403":
+          description: Nemáte oprávnění upravovat tento projekt
+        "404":
+          description: Soubor nenalezen nebo nepatří k projektu
+  /games/{id}:
+    get:
+      summary: Detail lokalizace
+      description: |
+        Získá detail lokalizace včetně souborů, galerie a členů týmu.
+        Veřejný endpoint - JWT NENÍ vyžadován.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: ID lokalizace
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Detail lokalizace
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  game:
+                    $ref: "#/components/schemas/Game"
+                  files:
+                    type: array
+                    items:
+                      type: object
+                  gallery:
+                    type: array
+                    items:
+                      type: object
+                  teamMembers:
+                    type: array
+                    items:
+                      type: object
+        "400":
+          description: Neplatné ID
+        "404":
+          description: Hra nenalezena
+        "500":
+          description: Chyba serveru
+    patch:
+      summary: Aktualizace lokalizace
+      description: |
+        Aktualizuje lokalizaci.
+        User může upravovat POUZE hry týmů, kde je owner nebo admin member.
+        **Vyžaduje JWT autentizaci a oprávnění**.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: ID lokalizace
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                slug:
+                  type: string
+                story:
+                  type: string
+                installTutorial:
+                  type: string
+                youtubeLink:
+                  type: string
+                thumbnail:
+                  type: string
+                heroImage:
+                  type: string
+                translatePercent:
+                  type: integer
+                correctionPercent:
+                  type: integer
+                testingPercent:
+                  type: integer
+                status:
+                  type: string
+                  enum:
+                    - draft
+                    - translating
+                    - alpha
+                    - open_beta
+                    - public
+                category1Id:
+                  type: integer
+                category2Id:
+                  type: integer
+      responses:
+        "200":
+          description: Hra byla aktualizována
+        "400":
+          description: Neplatná data nebo slug již existuje
+        "401":
+          description: Nepřihlášený uživatel
+        "403":
+          description: Nemáš oprávnění upravovat tuto hru
+        "404":
+          description: Hra nenalezena
+        "500":
+          description: Chyba serveru
+    delete:
+      summary: Smazání lokalizace
+      description: |
+        Smaže lokalizaci nebo vytvoří deletion request.
+        Admin/moderator může smazat přímo, ostatní vytvoří žádost.
+        **Vyžaduje JWT autentizaci a oprávnění**.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: ID lokalizace
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Hra byla smazána nebo žádost vytvořena
+        "400":
+          description: Neplatné ID
+        "401":
+          description: Nepřihlášený uživatel
+        "403":
+          description: Nemáš oprávnění smazat tuto hru
+        "404":
+          description: Hra nenalezena
+        "500":
+          description: Chyba serveru
+  /teams:
+    get:
+      summary: Seznam všech týmů
+      description: |
+        Získá seznam všech schválených týmů.
+        Veřejný endpoint - JWT NENÍ vyžadován.
+      parameters:
+        - name: search
+          in: query
+          description: Vyhledávání podle názvu
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: Počet výsledků (max 100)
+          schema:
+            type: integer
+            default: 20
+            maximum: 100
+        - name: page
+          in: query
+          description: Číslo stránky
+          schema:
+            type: integer
+            default: 1
+            minimum: 1
+      responses:
+        "200":
+          description: Seznam týmů
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  teams:
+                    type: array
+                    items:
+                      type: object
+                  total:
+                    type: integer
+                  limit:
+                    type: integer
+                  page:
+                    type: integer
+                  totalPages:
+                    type: integer
+        "500":
+          description: Chyba serveru
+    post:
+      summary: Vytvoření nového týmu
+      description: |
+        Vytvoří nový tým.
+        User se automaticky stává ownerem týmu.
+        Obrázek týmu (`thumbnail`) je povinný a musí to být cesta k nahranému
+        souboru `/uploads/...`. API nahrávání obrázků nenabízí – tým se zakládá
+        na webu (`/teams/new`).
+        **Vyžaduje JWT autentizaci**.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - slug
+                - thumbnail
+              properties:
+                name:
+                  type: string
+                  description: Název týmu
+                slug:
+                  type: string
+                  description: URL slug (unikátní)
+                description:
+                  type: string
+                  description: Popis týmu
+                thumbnail:
+                  type: string
+                  description: Obrázek týmu – cesta k nahranému souboru (/uploads/...)
+      responses:
+        "201":
+          description: Tým byl vytvořen
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  teamId:
+                    type: integer
+                  message:
+                    type: string
+        "400":
+          description: Chybí povinná pole nebo slug již existuje
+        "401":
+          description: Nepřihlášený uživatel
+        "500":
+          description: Chyba serveru
+  /teams/{id}:
+    get:
+      summary: Detail týmu
+      description: |
+        Získá detail týmu včetně členů a her.
+        Veřejný endpoint - JWT NENÍ vyžadován.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: ID týmu
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Detail týmu
+          content:
+            application/json:
+              schema:
+                type: object
+        "400":
+          description: Neplatné ID
+        "404":
+          description: Tým nenalezen
+        "500":
+          description: Chyba serveru
+    patch:
+      summary: Aktualizace týmu
+      description: |
+        Aktualizuje tým.
+        Pouze owner nebo admin member může upravovat.
+        **Vyžaduje JWT autentizaci a oprávnění**.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: ID týmu
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                slug:
+                  type: string
+                description:
+                  type: string
+                thumbnail:
+                  type: string
+      responses:
+        "200":
+          description: Tým byl aktualizován
+        "400":
+          description: Neplatná data nebo slug již existuje
+        "401":
+          description: Nepřihlášený uživatel
+        "403":
+          description: Nemáš oprávnění upravovat tento tým
+        "404":
+          description: Tým nenalezen
+        "500":
+          description: Chyba serveru
+    delete:
+      summary: Smazání týmu
+      description: |
+        Smaže tým nebo vytvoří deletion request.
+        Admin/moderator může smazat přímo, ostatní vytvoří žádost.
+        **Vyžaduje JWT autentizaci a oprávnění**.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: ID týmu
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Tým byl smazán nebo žádost vytvořena
+        "400":
+          description: Neplatné ID
+        "401":
+          description: Nepřihlášený uživatel
+        "403":
+          description: Nemáš oprávnění smazat tento tým
+        "404":
+          description: Tým nenalezen
+        "500":
+          description: Chyba serveru
+  /teams/{id}/members:
+    post:
+      summary: Pozvat člena do týmu
+      description: |
+        Pozve uživatele do týmu.
+        Pouze owner nebo admin member může zvát.
+        **Vyžaduje JWT autentizaci a oprávnění**.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: ID týmu
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - userId
+              properties:
+                userId:
+                  type: integer
+                  description: ID uživatele k pozvání
+                role:
+                  type: string
+                  enum:
+                    - member
+                    - admin
+                  default: member
+      responses:
+        "201":
+          description: Člen byl pozván
+        "400":
+          description: Chybí userId nebo je již členem
+        "401":
+          description: Nepřihlášený uživatel
+        "403":
+          description: Nemáš oprávnění zvát členy
+        "404":
+          description: Tým nebo uživatel nenalezen
+        "500":
+          description: Chyba serveru
+  /teams/{id}/members/{memberId}:
+    patch:
+      summary: Aktualizace člena týmu
+      description: |
+        Aktualizuje roli nebo status člena týmu.
+        Pouze owner nebo admin member může upravovat.
+        **Vyžaduje JWT autentizaci a oprávnění**.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: ID týmu
+          schema:
+            type: integer
+        - name: memberId
+          in: path
+          required: true
+          description: ID členství
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                role:
+                  type: string
+                  enum:
+                    - member
+                    - admin
+                status:
+                  type: string
+                  enum:
+                    - pending
+                    - accepted
+                    - rejected
+      responses:
+        "200":
+          description: Člen byl aktualizován
+        "400":
+          description: Žádná data k aktualizaci
+        "401":
+          description: Nepřihlášený uživatel
+        "403":
+          description: Nemáš oprávnění upravovat členy
+        "404":
+          description: Člen nenalezen
+        "500":
+          description: Chyba serveru
+    delete:
+      summary: Odebrat člena z týmu
+      description: |
+        Odebere člena z týmu.
+        Owner nebo admin member může odebrat kohokoliv.
+        Člen může odebrat sám sebe.
+        **Vyžaduje JWT autentizaci**.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: ID týmu
+          schema:
+            type: integer
+        - name: memberId
+          in: path
+          required: true
+          description: ID členství
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Člen byl odebrán
+        "401":
+          description: Nepřihlášený uživatel
+        "403":
+          description: Nemáš oprávnění odebrat tohoto člena
+        "404":
+          description: Člen nenalezen
+        "500":
+          description: Chyba serveru
+  /reports:
+    post:
+      summary: Nahlásit obsah
+      description: |
+        Nahlásí nevhodný obsah (komentář, zprávu, profil apod.).
+        **Vyžaduje JWT autentizaci**. Rate limit: 10 hlášení/hodinu.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - entityType
+                - entityId
+                - reason
+              properties:
+                entityType:
+                  type: string
+                  enum:
+                    - topic
+                    - private_message
+                    - news_comment
+                    - article_comment
+                    - game_update
+                    - user_profile
+                    - team
+                    - news
+                entityId:
+                  type: integer
+                reason:
+                  type: string
+                  enum:
+                    - spam
+                    - offensive
+                    - harassment
+                    - illegal
+                    - inappropriate
+                    - misinformation
+                    - copyright
+                    - other
+                description:
+                  type: string
+      responses:
+        "200":
+          description: Obsah byl nahlášen
+        "401":
+          description: Nepřihlášený uživatel
+        "429":
+          description: Příliš mnoho hlášení
+  /bug-report:
+    post:
+      summary: Odeslat hlášení chyby
+      description: |
+        Vytvoří nové hlášení chyby na platformě.
+        Autor získá 2 body. Admin obdrží emailové upozornění.
+        **Vyžaduje JWT autentizaci**.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - title
+                - description
+              properties:
+                title:
+                  type: string
+                  maxLength: 255
+                description:
+                  type: string
+                  maxLength: 50000
+                url:
+                  type: string
+                  maxLength: 500
+                browserInfo:
+                  type: string
+                  maxLength: 5000
+      responses:
+        "200":
+          description: Hlášení bylo odesláno
+        "401":
+          description: Nepřihlášený uživatel
+  /bug-report/{id}/replies:
+    get:
+      summary: Odpovědi na hlášení chyby
+      description: |
+        Vrátí seznam odpovědí k danému hlášení.
+        **Vyžaduje JWT autentizaci**.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Seznam odpovědí
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: integer
+                    content:
+                      type: string
+                    createdAt:
+                      type: string
+                    userId:
+                      type: integer
+                    userName:
+                      type: string
+                    userAvatar:
+                      type: string
+                    userRole:
+                      type: string
+    post:
+      summary: Přidat odpověď k hlášení
+      description: |
+        Přidá odpověď k hlášení chyby.
+        **Vyžaduje JWT autentizaci**.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - content
+              properties:
+                content:
+                  type: string
+                  maxLength: 50000
+      responses:
+        "200":
+          description: Odpověď byla přidána
+        "401":
+          description: Nepřihlášený uživatel
+  /generate-ai-text:
+    post:
+      summary: Generování textu pomocí AI
+      description: |
+        Generuje nebo zpracovává text pomocí OpenAI.
+        **Vyžaduje JWT autentizaci a VIP předplatné**.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                prompt:
+                  type: string
+                  description: Text prompt (povinný pro mode=generate)
+                mode:
+                  type: string
+                  enum:
+                    - generate
+                    - improve
+                    - expand
+                    - summarize
+                    - translate_en
+                    - translate_cs
+                    - fix_grammar
+                    - add_diacritics
+                  default: generate
+                selectedText:
+                  type: string
+                  description: Vybraný text (povinný pro jiné než generate mode)
+                model:
+                  type: string
+                  enum:
+                    - gpt-5.4-mini
+                  default: gpt-5.4-mini
+      responses:
+        "200":
+          description: Vygenerovaný text
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  text:
+                    type: string
+                  usage:
+                    type: object
+        "403":
+          description: Vyžaduje VIP předplatné
+  /generate-ai-image:
+    get:
+      summary: Zbývající kvóta generování obrázků
+      description: |
+        Vrátí počet zbývajících generování obrázků pro daný den.
+        **Vyžaduje JWT autentizaci**.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Informace o kvótě
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  used:
+                    type: integer
+                  remaining:
+                    type: integer
+                  limit:
+                    type: integer
+                  unlimited:
+                    type: boolean
+    post:
+      summary: Generování obrázku pomocí AI
+      description: |
+        Vygeneruje obrázek pomocí OpenAI. Denní limit na uživatele.
+        **Vyžaduje JWT autentizaci a VIP předplatné**.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - prompt
+              properties:
+                prompt:
+                  type: string
+                model:
+                  type: string
+                  enum:
+                    - gpt-image-2
+                  default: gpt-image-2
+                size:
+                  type: string
+                context:
+                  type: string
+                  description: Stylový kontext (news, lottery) - server obalí prompt šablonou
+                  enum:
+                    - news
+                    - lottery
+      responses:
+        "200":
+          description: Vygenerovaný obrázek
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  url:
+                    type: string
+                  revisedPrompt:
+                    type: string
+                  model:
+                    type: string
+                  size:
+                    type: string
+                  remainingToday:
+                    type: integer
+                  dailyLimit:
+                    type: integer
+        "403":
+          description: Vyžaduje VIP předplatné
+  /compatibility-report:
+    post:
+      summary: Vytvořit/aktualizovat hlášení kompatibility
+      description: |
+        Nahlásí, zda lokalizace funguje na dané platformě.
+        Pokud uživatel již má hlášení pro danou hru, aktualizuje se.
+        **Vyžaduje JWT autentizaci**.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - gameId
+                - works
+                - platform
+              properties:
+                gameId:
+                  type: integer
+                works:
+                  type: boolean
+                platform:
+                  type: string
+                  enum:
+                    - steam
+                    - gog
+                    - epic
+                    - other
+                gameVersion:
+                  type: string
+                  maxLength: 100
+                gameFileId:
+                  type: integer
+                description:
+                  type: string
+                  maxLength: 2000
+      responses:
+        "200":
+          description: Hlášení vytvořeno/aktualizováno
+        "401":
+          description: Nepřihlášený uživatel
+  /compatibility-report/{gameId}:
+    get:
+      summary: Statistiky kompatibility pro hru
+      description: |
+        Vrátí statistiky a posledních 10 hlášení kompatibility.
+        Veřejný endpoint.
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Statistiky a hlášení
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  stats:
+                    type: object
+                    properties:
+                      total:
+                        type: integer
+                      working:
+                        type: integer
+                      notWorking:
+                        type: integer
+                      workingPercent:
+                        type: number
+                  reports:
+                    type: array
+                    items:
+                      type: object
+                  userReport:
+                    type: object
+                    nullable: true
+  /steamgriddb:
+    get:
+      summary: Vyhledávání na SteamGridDB
+      description: |
+        Vyhledává hry nebo obrázky na SteamGridDB.
+        **Vyžaduje JWT autentizaci**.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema:
+            type: string
+            enum:
+              - search
+              - images
+        - name: query
+          in: query
+          description: Hledaný výraz (pro action=search)
+          schema:
+            type: string
+        - name: gameId
+          in: query
+          description: ID hry na SteamGridDB (pro action=images)
+          schema:
+            type: integer
+        - name: steamAppId
+          in: query
+          description: Steam App ID (pro action=images)
+          schema:
+            type: integer
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum:
+              - grids
+              - heroes
+              - logos
+              - icons
+            default: grids
+      responses:
+        "200":
+          description: Výsledky vyhledávání
+        "401":
+          description: Nepřihlášený uživatel
+  /steamgriddb/proxy:
+    get:
+      summary: Proxy pro obrázky ze SteamGridDB
+      description: |
+        Proxy pro stažení obrázků (obchází hotlink ochranu).
+        Cache 24 hodin. **Vyžaduje JWT autentizaci**.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: url
+          in: query
+          required: true
+          description: URL obrázku na steamgriddb.com
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Binární data obrázku
+        "401":
+          description: Nepřihlášený uživatel
+  /help:
+    get:
+      summary: FAQ položky
+      description: |
+        Vrátí seznam FAQ položek seskupených podle kategorií.
+        Veřejný endpoint.
+      responses:
+        "200":
+          description: FAQ položky
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  categories:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        category:
+                          type: string
+                        faqs:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              id:
+                                type: integer
+                              question:
+                                type: string
+                              answer:
+                                type: string
+                              sortOrder:
+                                type: integer
+  /subscription:
+    get:
+      summary: Informace o předplatném
+      description: |
+        Vrátí informace o aktuálním předplatném, dostupných tierech a funkcích.
+        Pro nepřihlášené vrátí free tier.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Informace o předplatném
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  isAuthenticated:
+                    type: boolean
+                  features:
+                    type: object
+                    properties:
+                      maxProjects:
+                        type: integer
+                      maxFavorites:
+                        type: integer
+                      hasAds:
+                        type: boolean
+                      hasGameScanner:
+                        type: boolean
+                      hasCustomSignature:
+                        type: boolean
+                      hasBadge:
+                        type: boolean
+                      hasDiscordRole:
+                        type: boolean
+                      hasWebBot:
+                        type: boolean
+                      hasDiscordInstall:
+                        type: boolean
+                      hasRemoteSupport:
+                        type: boolean
+                      canSuggestProject:
+                        type: boolean
+                  subscription:
+                    type: object
+                    nullable: true
+                  tiers:
+                    type: array
+                    items:
+                      type: object
+  /subscription/subscribe:
+    post:
+      summary: Vytvořit předplatné
+      description: |
+        Vytvoří nové předplatné. Pro bankovní převod vrátí platební instrukce.
+        **Vyžaduje JWT autentizaci**.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - tierSlug
+                - paymentMethod
+              properties:
+                tierSlug:
+                  type: string
+                  enum:
+                    - supporter
+                    - vip
+                paymentMethod:
+                  type: string
+                  enum:
+                    - paypal
+                    - bank_transfer
+      responses:
+        "200":
+          description: Předplatné vytvořeno / platební instrukce
+        "400":
+          description: Neplatný tier nebo platební metoda
+        "401":
+          description: Nepřihlášený uživatel
+  /subscription/cancel:
+    post:
+      summary: Zrušit předplatné
+      description: |
+        Zruší předplatné. Zůstane aktivní do konce zaplaceného období.
+        **Vyžaduje JWT autentizaci**.
+      security:
+        - bearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+      responses:
+        "200":
+          description: Předplatné zrušeno
+        "400":
+          description: Žádné aktivní předplatné
+        "401":
+          description: Nepřihlášený uživatel
+  /news/{id}/topics:
+    get:
+      summary: Komentáře k novince
+      description: |
+        Vrátí komentáře se zanořenými odpověďmi.
+        Veřejný endpoint.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Seznam komentářů
+    post:
+      summary: Přidat komentář k novince
+      description: |
+        Vytvoří nový komentář nebo odpověď.
+        **Vyžaduje JWT autentizaci**.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - content
+              properties:
+                content:
+                  type: string
+                parentId:
+                  type: integer
+                  description: ID rodičovského komentáře (pro odpovědi)
+      responses:
+        "201":
+          description: Komentář vytvořen
+        "401":
+          description: Nepřihlášený uživatel
+  /news/{id}/topics/{topicId}:
+    patch:
+      summary: Upravit komentář k novince
+      description: |
+        Pouze autor, admin nebo moderátor.
+        **Vyžaduje JWT autentizaci**.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: topicId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - content
+              properties:
+                content:
+                  type: string
+      responses:
+        "200":
+          description: Komentář upraven
+        "403":
+          description: Nedostatečná oprávnění
+    delete:
+      summary: Smazat komentář k novince
+      description: |
+        Smaže komentář i se všemi odpověďmi.
+        **Vyžaduje JWT autentizaci a oprávnění**.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: topicId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Komentář smazán
+        "403":
+          description: Nedostatečná oprávnění
+  /news/{id}/topics/{topicId}/reactions:
+    get:
+      summary: Reakce na komentář k novince
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: topicId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Reakce seskupené podle emoji
+    post:
+      summary: Toggle reakce na komentář
+      description: |
+        Přidá nebo odebere reakci. Jeden uživatel = jedna reakce na komentář.
+        **Vyžaduje JWT autentizaci**.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: topicId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - emoji
+              properties:
+                emoji:
+                  type: string
+      responses:
+        "200":
+          description: Reakce přidána/odebrána
+    delete:
+      summary: Odebrat reakci
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: topicId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - emoji
+              properties:
+                emoji:
+                  type: string
+      responses:
+        "200":
+          description: Reakce odebrána
+  /forum/channels:
+    get:
+      summary: Seznam kanálů fóra
+      description: Veřejný endpoint.
+      responses:
+        "200":
+          description: Seznam kanálů
+  /forum/channels/{channelId}/topics:
+    get:
+      summary: Témata v kanálu
+      parameters:
+        - name: channelId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: perPage
+          in: query
+          schema:
+            type: integer
+            default: 20
+            maximum: 50
+      responses:
+        "200":
+          description: Seznam témat s paginací
+    post:
+      summary: Vytvořit téma v kanálu
+      description: |
+        Rate limit: 5 témat/hodinu.
+        **Vyžaduje JWT autentizaci**.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: channelId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - title
+                - content
+              properties:
+                title:
+                  type: string
+                  maxLength: 200
+                content:
+                  type: string
+                  maxLength: 50000
+      responses:
+        "201":
+          description: Téma vytvořeno
+        "401":
+          description: Nepřihlášený uživatel
+        "429":
+          description: Rate limit překročen
+  /forum/topics/{id}:
+    get:
+      summary: Detail tématu s odpověďmi
+      description: Zvýší počet zobrazení.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: page
+          in: query
+          schema:
+            type: integer
+        - name: perPage
+          in: query
+          schema:
+            type: integer
+            default: 20
+            maximum: 100
+      responses:
+        "200":
+          description: Detail tématu
+    patch:
+      summary: Upravit téma
+      description: |
+        Pin/lock pouze admin.
+        **Vyžaduje JWT autentizaci a oprávnění**.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                content:
+                  type: string
+                isPinned:
+                  type: boolean
+                isLocked:
+                  type: boolean
+      responses:
+        "200":
+          description: Téma upraveno
+        "403":
+          description: Nedostatečná oprávnění
+    delete:
+      summary: Smazat téma (soft delete)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Téma smazáno
+  /forum/topics/{topicId}/replies:
+    post:
+      summary: Odpovědět na téma
+      description: |
+        Rate limit: 20 odpovědí/hodinu.
+        **Vyžaduje JWT autentizaci**.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: topicId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - content
+              properties:
+                content:
+                  type: string
+                  maxLength: 50000
+      responses:
+        "201":
+          description: Odpověď vytvořena
+        "401":
+          description: Nepřihlášený uživatel
+  /forum/replies/{id}:
+    patch:
+      summary: Upravit odpověď
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - content
+              properties:
+                content:
+                  type: string
+                  maxLength: 50000
+      responses:
+        "200":
+          description: Odpověď upravena
+        "403":
+          description: Nedostatečná oprávnění
+    delete:
+      summary: Smazat odpověď (soft delete)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Odpověď smazána
+  /forum/replies/{replyId}/reactions:
+    get:
+      summary: Reakce na odpověď
+      parameters:
+        - name: replyId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Reakce
+    post:
+      summary: Toggle reakce na odpověď
+      description: |
+        Povolené emoji: 👍, ❤️, 😂, 😮, 😢, 😡.
+        Rate limit: 60 reakcí/hodinu. **Vyžaduje JWT autentizaci**.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: replyId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - emoji
+              properties:
+                emoji:
+                  type: string
+      responses:
+        "200":
+          description: Reakce přidána/odebrána
+  /games/{gameId}/topics/{topicId}/reactions:
+    get:
+      summary: Reakce na komentář ke hře
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: topicId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Reakce seskupené podle emoji
+    post:
+      summary: Toggle reakce na komentář ke hře
+      description: |
+        Jeden uživatel = jedna reakce.
+        **Vyžaduje JWT autentizaci**.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: topicId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - emoji
+              properties:
+                emoji:
+                  type: string
+      responses:
+        "200":
+          description: Reakce přidána/odebrána
+    delete:
+      summary: Odebrat reakci z komentáře
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: topicId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - emoji
+              properties:
+                emoji:
+                  type: string
+      responses:
+        "200":
+          description: Reakce odebrána
+  /games/{gameId}/topics/{topicId}/resolve:
+    post:
+      summary: Změnit stav bug reportu hry
+      description: |
+        Pouze vlastník/admin týmu nebo admin/moderátor webu.
+        **Vyžaduje JWT autentizaci a oprávnění**.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: topicId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - status
+              properties:
+                status:
+                  type: string
+                  enum:
+                    - none
+                    - resolved
+                    - wont_fix
+      responses:
+        "200":
+          description: Stav změněn
+        "403":
+          description: Nedostatečná oprávnění
+  /games/{gameId}/topics/{topicId}/screenshots:
+    get:
+      summary: Screenshoty bug reportu
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: topicId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Seznam screenshotů
+    post:
+      summary: Nahrát screenshot k bug reportu
+      description: |
+        Max 5 MB, pouze obrázky. Pouze autor bug reportu.
+        **Vyžaduje JWT autentizaci**.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: topicId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "201":
+          description: Screenshot nahrán
+        "401":
+          description: Nepřihlášený uživatel
+  /apps/all/topics/{id}/reactions:
+    get:
+      summary: Reakce na komentář aplikace
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Reakce seskupené podle emoji
+    post:
+      summary: Toggle reakce na komentář aplikace
+      description: |
+        **Vyžaduje JWT autentizaci**.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - emoji
+              properties:
+                emoji:
+                  type: string
+      responses:
+        "200":
+          description: Reakce přidána/odebrána
+    delete:
+      summary: Odebrat reakci
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - emoji
+              properties:
+                emoji:
+                  type: string
+      responses:
+        "200":
+          description: Reakce odebrána
+  /chat:
+    get:
+      summary: Zprávy veřejného chatu
+      description: Vrátí zprávy chatu (nejnovější první). Pro starší zprávy předej
+        `before` = ID nejstarší načtené zprávy.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: before
+          in: query
+          required: false
+          schema:
+            type: integer
+          description: Načíst zprávy starší než toto ID
+      responses:
+        "200":
+          description: Seznam zpráv
+        "401":
+          description: Nepřihlášený uživatel
+        "403":
+          description: Chat je vypnutý
+    post:
+      summary: Poslat zprávu do chatu
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - content
+              properties:
+                content:
+                  type: string
+                  description: Text zprávy
+      responses:
+        "200":
+          description: Zpráva odeslána
+        "401":
+          description: Nepřihlášený uživatel
+  /chat/{id}:
+    delete:
+      summary: Smazat zprávu z chatu
+      description: Autor smí smazat svou zprávu, moderátor/admin jakoukoli (soft delete).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Zpráva smazána
+        "403":
+          description: Nedostatečná oprávnění
+  /polls:
+    get:
+      summary: Anketa navázaná na komentář
+      description: Vrátí anketu (nebo null) s počty hlasů a hlasem přihlášeného uživatele.
+      parameters:
+        - name: referenceType
+          in: query
+          required: true
+          schema:
+            type: string
+            enum:
+              - topic
+        - name: referenceId
+          in: query
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Anketa nebo null
+    post:
+      summary: Vytvořit anketu u komentáře
+      description: Smí jen autor daného komentáře.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - referenceType
+                - referenceId
+                - question
+                - options
+              properties:
+                referenceType:
+                  type: string
+                  enum:
+                    - topic
+                referenceId:
+                  type: integer
+                question:
+                  type: string
+                  maxLength: 500
+                multiple:
+                  type: boolean
+                  description: Povolit více odpovědí
+                options:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        "200":
+          description: Anketa vytvořena
+        "403":
+          description: Nejsi autor komentáře
+  /polls/{id}/vote:
+    post:
+      summary: Hlasovat v anketě
+      description: Přehlasování přepíše předchozí hlas. U single ankety je povolena
+        jen 1 možnost.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - optionIds
+              properties:
+                optionIds:
+                  type: array
+                  items:
+                    type: integer
+      responses:
+        "200":
+          description: Hlas zaznamenán
+  /steam-data:
+    get:
+      summary: Data ze Steamu
+      description: "`action=search` hledá hry podle `query`, `action=details` vrátí
+        detail hry podle Steam `gameId`."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          schema:
+            type: string
+            enum:
+              - search
+              - details
+        - name: query
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Hledaný text (pro action=search)
+        - name: gameId
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Steam App ID (pro action=details)
+      responses:
+        "200":
+          description: Výsledky ze Steamu
+  /download/{id}/token:
+    post:
+      summary: Krátkodobý podepsaný odkaz na stažení
+      description: Ověří oprávnění (vč. VIP-only souborů) a vydá URL s tokenem, kterou
+        lze stáhnout bez hlaviček.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: ID souboru
+      responses:
+        "200":
+          description: Podepsaná URL
+        "401":
+          description: Nepřihlášený uživatel
+        "403":
+          description: Bez nároku na soubor
+  /games/{gameId}/contributors:
+    get:
+      summary: Přispěvatelé na překladu hry
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Seznam přispěvatelů
+    post:
+      summary: Přidat přispěvatele
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - userId
+              properties:
+                userId:
+                  type: integer
+                role:
+                  type: string
+                  enum:
+                    - lead
+                    - translator
+                    - corrector
+                    - tester
+                    - graphic
+                    - other
+      responses:
+        "200":
+          description: Přispěvatel přidán
+        "403":
+          description: Nemáš oprávnění upravovat hru
+    delete:
+      summary: Odebrat přispěvatele
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: userId
+          in: query
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Přispěvatel odebrán
+  /games/{gameId}/contributors/search:
+    post:
+      summary: Hledat uživatele k přidání mezi přispěvatele
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required:
+                - query
+              properties:
+                query:
+                  type: string
+      responses:
+        "200":
+          description: Nalezení uživatelé
+  /games/{gameId}/verify-build:
+    post:
+      summary: Označit aktuální Steam build jako ověřený
+      description: Skryje upozornění, že překlad nemusí s novým buildem fungovat.
+        Build se bere ze serveru.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Build ověřen
+  /compatibility-report/{reportId}/resolve:
+    post:
+      summary: Odbavit hlášení nefunkčnosti
+      description: Tým označí hlášení za vyřešené nebo „není chyba“; hlásící dostane
+        notifikaci.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: reportId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - resolution
+              properties:
+                resolution:
+                  type: string
+                  enum:
+                    - resolved
+                    - not_a_bug
+                note:
+                  type: string
+                  description: Volitelná poznámka pro hlásícího
+      responses:
+        "200":
+          description: Hlášení odbaveno
+    delete:
+      summary: Zrušit odbavení hlášení
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: reportId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Odbavení zrušeno
+  /subscription/redeem-points:
+    post:
+      summary: Převést body na předplatné
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - tierSlug
+              properties:
+                tierSlug:
+                  type: string
+      responses:
+        "200":
+          description: Předplatné aktivováno
+        "400":
+          description: Nedostatek bodů / neplatný tier
+  /teams/{id}/news-summary:
+    get:
+      summary: Projekty týmu pro AI souhrn novinky
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Projekty týmu
+    post:
+      summary: Vygenerovat AI souhrn novinky týmu (VIP)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - gameIds
+              properties:
+                gameIds:
+                  type: array
+                  items:
+                    type: integer
+                periodDays:
+                  type: integer
+                  enum:
+                    - 7
+                    - 14
+                    - 30
+                    - 90
+                instructions:
+                  type: string
+      responses:
+        "200":
+          description: Vygenerovaný titulek a obsah
+security:
+  - bearerAuth: []
