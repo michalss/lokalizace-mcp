@@ -1,46 +1,14 @@
 /**
- * Práce s JWT tokeny pro MCP server i scripts/generate-jwt.mjs (jedna implementace).
+ * Uložení tokenů a přihlášení pro MCP server (jde do veřejné distribuce).
+ * Podepisování tokenů pro vývoj je zvlášť v dev-token.mjs, které se nedistribuuje.
  */
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, chmodSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SignJWT } from 'jose';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const USER_AGENT = 'lokalizace-mcp/1.0';
 export const MCP_ENV_PATH = join(HERE, '.env');
-const PROJECT_ENV_PATH = join(HERE, '..', '.env');
-
-function readEnvVar(file, name) {
-	if (!existsSync(file)) return null;
-	const m = readFileSync(file, 'utf8').match(new RegExp(`^${name}\\s*=\\s*(.*)$`, 'm'));
-	return m ? m[1].trim().replace(/^(['"])(.*)\1$/, '$2') : null;
-}
-
-/** Tajemství z LOKALIZACE_JWT_SECRET, jinak JWT_SECRET z .env projektu. */
-export function findJwtSecret() {
-	return process.env.LOKALIZACE_JWT_SECRET || readEnvVar(PROJECT_ENV_PATH, 'JWT_SECRET');
-}
-
-/**
- * Podepíše access token ve stejném formátu jako POST /api/auth/login.
- * `tokenVersion` musí odpovídat user.token_version, jinak server token odmítne.
- */
-export async function signToken({ userId, username, role, tokenVersion = 0 }, expiresIn = '30d') {
-	const secret = findJwtSecret();
-	if (!secret) throw new Error('Chybí JWT_SECRET (v .env projektu nebo LOKALIZACE_JWT_SECRET)');
-	return new SignJWT({
-		userId: Number(userId),
-		username,
-		role,
-		tv: Number(tokenVersion),
-		typ: 'access'
-	})
-		.setProtectedHeader({ alg: 'HS256' })
-		.setIssuedAt()
-		.setExpirationTime(expiresIn)
-		.sign(new TextEncoder().encode(secret));
-}
 
 /** Nastaví (nebo přidá) proměnné v mcp/.env. */
 export function saveEnvVars(vars, file = MCP_ENV_PATH) {
@@ -50,7 +18,13 @@ export function saveEnvVars(vars, file = MCP_ENV_PATH) {
 		const re = new RegExp(`^${name}=.*$`, 'm');
 		env = re.test(env) ? env.replace(re, line) : `${env.trimEnd()}\n${line}\n`;
 	}
-	writeFileSync(file, env);
+	// Soubor drží přihlašovací tokeny – čitelný jen pro vlastníka (na Windows bez efektu)
+	writeFileSync(file, env, { mode: 0o600 });
+	try {
+		chmodSync(file, 0o600);
+	} catch {
+		// souborový systém práva nepodporuje
+	}
 }
 
 /** Načte KEY=value z .env souboru do process.env (existující proměnné nepřepisuje). */
@@ -63,12 +37,27 @@ export function loadDotEnv(file = MCP_ENV_PATH) {
 	}
 }
 
+/**
+ * Adresa webu z LOKALIZACE_URL. Jen https – přes http by token i heslo šly sítí
+ * nešifrovaně (výjimka: localhost pro vývoj).
+ */
+export function resolveBaseUrl(raw = process.env.LOKALIZACE_URL) {
+	const url = new URL((raw || 'https://lokalizace.net').replace(/\/+$/, ''));
+	const isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+	if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLocal)) {
+		throw new Error(`LOKALIZACE_URL musí začínat https:// (nastaveno: ${url.origin})`);
+	}
+	return url.origin;
+}
+
 /** POST na API s JSON tělem; vrací { ok, status, data }. */
 export async function apiPost(apiUrl, path, body) {
 	const res = await fetch(`${apiUrl}${path}`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json', 'User-Agent': USER_AGENT },
-		body: JSON.stringify(body)
+		body: JSON.stringify(body),
+		// přesměrování by heslo nebo refresh token poslalo na jiný server
+		redirect: 'error'
 	});
 	const data = await res.json().catch(() => ({}));
 	return { ok: res.ok, status: res.status, data };

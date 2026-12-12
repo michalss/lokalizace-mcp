@@ -7,10 +7,10 @@
  * Odhlášení: npm run logout
  */
 import { createInterface } from 'node:readline';
-import { apiPost, loadDotEnv, saveEnvVars, MCP_ENV_PATH } from './token.mjs';
+import { apiPost, loadDotEnv, saveEnvVars, resolveBaseUrl, MCP_ENV_PATH } from './token.mjs';
 
 loadDotEnv(MCP_ENV_PATH);
-const BASE_URL = (process.env.LOKALIZACE_URL || 'https://lokalizace.net').replace(/\/+$/, '');
+const BASE_URL = resolveBaseUrl();
 
 if (process.argv[2] === '--logout') {
 	saveEnvVars({ LOKALIZACE_TOKEN: '', LOKALIZACE_REFRESH_TOKEN: '' });

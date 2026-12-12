@@ -72,8 +72,9 @@ Stačí Claudovi napsat třeba: *„Vypiš moje projekty“* nebo
 - Odhlášení: `npm run logout`. Změnou hesla na webu se zneplatní všechny tokeny.
 - Nahrát jde jen archiv (ZIP/RAR/7Z) nebo obrázek, nikdy skrytý soubor (`.env` apod.).
 - `LOKALIZACE_READONLY=1` v `.env` povolí jen čtení – Claude pak nic nezmění.
-- Nástroj `login` přímo v Claudovi funguje taky, ale heslo pak zůstane v konverzaci –
-  lepší je `npm run login`.
+- Přihlašuje se jen příkazem `npm run login`. Nástroj `login` přímo v Claudovi je vypnutý,
+  protože heslo by pak zůstalo v konverzaci (zapnout jde řádkem `LOKALIZACE_LOGIN_TOOL=1` v `.env`).
+- Web musí být na `https://`; jinou adresu než `https://lokalizace.net` nastavujte jen pro vývoj.
 
 ## Řešení potíží
 

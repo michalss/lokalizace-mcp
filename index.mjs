@@ -14,6 +14,8 @@
  *   LOKALIZACE_SPEC      cesta k openapi.yaml (jinak přibalená openapi.yaml,
  *                        ve vývoji plná specifikace z repa)
  *   LOKALIZACE_READONLY  "1" = jen GET nástroje (bezpečné prohlížení)
+ *   LOKALIZACE_LOGIN_TOOL "1" = zapnout nástroj `login` (heslo pak jde přes model;
+ *                        výchozí je přihlášení příkazem `npm run login`)
  */
 import { readFileSync, existsSync } from 'node:fs';
 import { readFile, open, stat } from 'node:fs/promises';
@@ -23,14 +25,21 @@ import { parse as parseYaml } from 'yaml';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { apiPost, loadDotEnv, saveEnvVars, MCP_ENV_PATH, USER_AGENT } from './token.mjs';
+import {
+	apiPost,
+	loadDotEnv,
+	saveEnvVars,
+	resolveBaseUrl,
+	MCP_ENV_PATH,
+	USER_AGENT
+} from './token.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 loadDotEnv(MCP_ENV_PATH);
 
-const BASE_URL = (process.env.LOKALIZACE_URL || 'https://lokalizace.net').replace(/\/+$/, '');
+const BASE_URL = resolveBaseUrl();
 const API_URL = `${BASE_URL}/api`;
-const API_ORIGIN = new URL(BASE_URL).origin;
+const API_ORIGIN = BASE_URL;
 const READONLY = process.env.LOKALIZACE_READONLY === '1';
 const MAX_TEXT = 60_000;
 
@@ -239,7 +248,7 @@ async function callApi(req) {
 	let body;
 	if (req.body !== undefined && req.method !== 'GET') {
 		const type = req.contentType ?? 'application/json';
-		if (type === 'multipart/form-data') body = await toFormData(req.body);
+		if (type === 'multipart/form-data') body = await toFormData(req.body, req.fileFields);
 		else if (type === 'application/x-www-form-urlencoded')
 			body = new URLSearchParams(Object.entries(req.body).map(([k, v]) => [k, String(v)]));
 		else {
@@ -292,6 +301,10 @@ const MIME_TYPES = {
  * jinak mohl přimět odeslat třeba .env s hesly.
  */
 function assertUploadable(path, allowed = UPLOAD_EXTENSIONS) {
+	// Síťová cesta (\\\\server\\sdílení, //server/…) by při čtení otevřela spojení na cizí
+	// server a na Windows mu poslala přihlašovací hash uživatele
+	if (typeof path !== 'string' || /^[\\/]{2}/.test(path) || path.includes('\0'))
+		throw new Error('Nahrát jde jen soubor z místního disku');
 	const parts = resolvePath(path).split(/[\\/]/);
 	if (parts.some((p) => p.startsWith('.') && p !== '.' && p !== '..'))
 		throw new Error('Skryté soubory a složky (začínající tečkou) nejde nahrát');
@@ -301,12 +314,14 @@ function assertUploadable(path, allowed = UPLOAD_EXTENSIONS) {
 }
 
 /** Multipart: binární pole se zadávají jako cesta k lokálnímu souboru. */
-async function toFormData(values) {
+async function toFormData(values, fileFields = []) {
 	const form = new FormData();
 	for (const [k, v] of Object.entries(values)) {
 		const items = Array.isArray(v) ? v : [v];
 		for (const item of items) {
-			if (typeof item === 'string' && item.startsWith('file:')) {
+			// „file:“ se čte z disku jen u polí, která jsou ve specifikaci soubor –
+			// jinak by šlo lokální soubor propašovat přes libovolné textové pole
+			if (fileFields.includes(k) && typeof item === 'string' && item.startsWith('file:')) {
 				const path = assertUploadable(item.slice(5));
 				const type = MIME_TYPES[extname(path).toLowerCase()] ?? 'application/octet-stream';
 				form.append(k, new Blob([await readFile(path)], { type }), basename(path));
@@ -338,6 +353,7 @@ function buildTools(spec) {
 			const properties = {};
 			const required = [];
 			const location = {}; // název argumentu → 'path' | 'query' | 'body' | 'bodyRaw'
+			const fileFields = []; // pole těla, která jsou soubor (format: binary)
 
 			for (const p of params) {
 				properties[p.name] = {
@@ -361,6 +377,7 @@ function buildTools(spec) {
 					for (const [name, prop] of Object.entries(schema.properties ?? {})) {
 						const key = properties[name] ? `body_${name}` : name;
 						const isFile = prop.format === 'binary' || prop.items?.format === 'binary';
+						if (isFile) fileFields.push(name);
 						properties[key] = isFile
 							? {
 									type: 'string',
@@ -407,7 +424,8 @@ function buildTools(spec) {
 				method: method.toUpperCase(),
 				path,
 				location,
-				contentType
+				contentType,
+				fileFields
 			});
 		}
 	}
@@ -432,7 +450,14 @@ function requestFromArgs(tool, args) {
 	if (missing) throw new Error(`Chybí parametry cesty: ${missing.join(', ')}`);
 	if (tool.contentType && body === undefined && tool.method !== 'GET') body = {};
 
-	return { method: tool.method, path, query, body, contentType: tool.contentType };
+	return {
+		method: tool.method,
+		path,
+		query,
+		body,
+		contentType: tool.contentType,
+		fileFields: tool.fileFields
+	};
 }
 
 // ---------------------------------------------------------------------------
@@ -463,6 +488,12 @@ const MANUAL_TOOLS = {
 			const method = String(args.method).toUpperCase();
 			if (READONLY && method !== 'GET') throw new Error('Server běží v režimu jen pro čtení');
 			const path = `/${String(args.path).replace(/^\/?(api\/)?/, '')}`;
+			// Cesta musí zůstat pod /api tohoto webu a přihlašovací endpointy sem nepatří
+			// (k tokenům se model nemá dostat jinak než přes přihlášení uživatele)
+			if (/\.\.|[\\?#]|\/\//.test(path)) throw new Error('Neplatná cesta');
+			if (new URL(`${API_URL}${path}`).origin !== API_ORIGIN) throw new Error('Neplatná cesta');
+			if (/^\/auth(\/|$)/i.test(path))
+				throw new Error('Přihlašovací endpointy nejdou volat přes api_request');
 			return callApi({ method, path, query: args.query, body: args.body });
 		}
 	},
@@ -592,6 +623,11 @@ const MANUAL_TOOLS = {
 		}
 	}
 };
+
+// Nástroj `login` posílá heslo přes model (zůstane v konverzaci) a podvržený text
+// z API by jím mohl MCP přepnout na cizí účet. Proto je vypnutý, dokud ho uživatel
+// výslovně nezapne; běžná cesta je `npm run login`.
+if (process.env.LOKALIZACE_LOGIN_TOOL !== '1') delete MANUAL_TOOLS.login;
 
 // ---------------------------------------------------------------------------
 // Start
