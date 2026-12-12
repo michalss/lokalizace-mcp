@@ -6,6 +6,8 @@ Propojí Clauda (Claude Desktop, Claude Code a jiné MCP klienty) s webem
 
 Claude vidí a smí jen to, co vy na webu – přihlašuje se vaším účtem.
 
+Zdrojový kód: <https://github.com/michalss/lokalizace-mcp> · ZIP ke stažení: <https://lokalizace.net/apps>
+
 ## Co je potřeba
 
 - [Node.js](https://nodejs.org) 20 nebo novější

@@ -30,6 +30,7 @@ loadDotEnv(MCP_ENV_PATH);
 
 const BASE_URL = (process.env.LOKALIZACE_URL || 'https://lokalizace.net').replace(/\/+$/, '');
 const API_URL = `${BASE_URL}/api`;
+const API_ORIGIN = new URL(BASE_URL).origin;
 const READONLY = process.env.LOKALIZACE_READONLY === '1';
 const MAX_TEXT = 60_000;
 
@@ -187,7 +188,15 @@ async function ensureToken() {
  */
 async function send(url, init) {
 	const attempt = async () => {
-		const headers = { 'User-Agent': USER_AGENT, Accept: 'application/json, */*', ...init.headers };
+		// Origin: SvelteKit jinak odmítne multipart/form-data POST jako cross-site
+		// formulář (403 „Cross-site POST form submissions are forbidden“). MCP
+		// nepoužívá cookies, přihlašuje se jen Bearer tokenem, CSRF tu nehrozí.
+		const headers = {
+			'User-Agent': USER_AGENT,
+			Accept: 'application/json, */*',
+			Origin: API_ORIGIN,
+			...init.headers
+		};
 		const token = await ensureToken();
 		if (token) headers.Authorization = `Bearer ${token}`;
 		return fetch(url, { ...init, headers, redirect: 'manual' });
@@ -265,6 +274,17 @@ async function callApi(req) {
 
 const ARCHIVE_EXTENSIONS = ['.zip', '.rar', '.7z'];
 const UPLOAD_EXTENSIONS = [...ARCHIVE_EXTENSIONS, '.png', '.jpg', '.jpeg', '.webp', '.gif'];
+/** MIME podle přípony – server kontroluje typ souboru (např. obrázky). */
+const MIME_TYPES = {
+	'.zip': 'application/zip',
+	'.rar': 'application/vnd.rar',
+	'.7z': 'application/x-7z-compressed',
+	'.png': 'image/png',
+	'.jpg': 'image/jpeg',
+	'.jpeg': 'image/jpeg',
+	'.webp': 'image/webp',
+	'.gif': 'image/gif'
+};
 
 /**
  * Lokální soubor smí odejít na server jen s povolenou příponou a mimo skryté
@@ -288,7 +308,8 @@ async function toFormData(values) {
 		for (const item of items) {
 			if (typeof item === 'string' && item.startsWith('file:')) {
 				const path = assertUploadable(item.slice(5));
-				form.append(k, new Blob([await readFile(path)]), basename(path));
+				const type = MIME_TYPES[extname(path).toLowerCase()] ?? 'application/octet-stream';
+				form.append(k, new Blob([await readFile(path)], { type }), basename(path));
 			} else {
 				form.append(k, typeof item === 'object' ? JSON.stringify(item) : String(item));
 			}

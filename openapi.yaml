@@ -1054,12 +1054,23 @@ paths:
             schema:
               type: object
               required:
-                - file
+                - image
               properties:
-                file:
+                image:
                   type: string
                   format: binary
                   description: Soubor obrázku
+                context:
+                  type: string
+                  enum:
+                    - game
+                    - team
+                    - user
+                  description: Kam obrázek patří (výchozí user = vlastní složka)
+                contextId:
+                  type: string
+                  description: ID hry/týmu pro context game/team (bez oprávnění se uloží do
+                    vlastní složky)
       responses:
         "200":
           description: Obrázek byl nahrán
