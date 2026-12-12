@@ -42,23 +42,42 @@ export function loadDotEnv(file = MCP_ENV_PATH) {
  * nešifrovaně (výjimka: localhost pro vývoj).
  */
 export function resolveBaseUrl(raw = process.env.LOKALIZACE_URL) {
-	const url = new URL((raw || 'https://lokalizace.net').replace(/\/+$/, ''));
+	let url;
+	try {
+		url = new URL((raw || 'https://lokalizace.net').replace(/\/+$/, ''));
+	} catch {
+		throw new Error(`LOKALIZACE_URL není platná adresa (nastaveno: ${raw}). Opravte ji v mcp/.env.`);
+	}
 	const isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
 	if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLocal)) {
-		throw new Error(`LOKALIZACE_URL musí začínat https:// (nastaveno: ${url.origin})`);
+		throw new Error(
+			`LOKALIZACE_URL musí začínat https:// (nastaveno: ${url.origin}). Opravte ji v mcp/.env.`
+		);
 	}
 	return url.origin;
 }
 
 /** POST na API s JSON tělem; vrací { ok, status, data }. */
 export async function apiPost(apiUrl, path, body) {
-	const res = await fetch(`${apiUrl}${path}`, {
-		method: 'POST',
-		headers: { 'Content-Type': 'application/json', 'User-Agent': USER_AGENT },
-		body: JSON.stringify(body),
-		// přesměrování by heslo nebo refresh token poslalo na jiný server
-		redirect: 'error'
-	});
+	let res;
+	try {
+		res = await fetch(`${apiUrl}${path}`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json', 'User-Agent': USER_AGENT },
+			body: JSON.stringify(body),
+			// přesměrování by heslo nebo refresh token poslalo na jiný server
+			redirect: 'error'
+		});
+	} catch (err) {
+		const reason = err?.cause?.message ?? err?.message ?? 'neznámá chyba';
+		return {
+			ok: false,
+			status: 0,
+			data: {
+				error: `Server nejde zastihnout nebo přesměrovává jinam (${reason}). Zkontrolujte LOKALIZACE_URL.`
+			}
+		};
+	}
 	const data = await res.json().catch(() => ({}));
 	return { ok: res.ok, status: res.status, data };
 }
