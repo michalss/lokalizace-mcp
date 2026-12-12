@@ -26,6 +26,12 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import {
+	ARCHIVE_EXTENSIONS,
+	MIME_TYPES,
+	assertUploadable,
+	assertApiPath as assertApiPathFor
+} from './guards.mjs';
+import {
 	apiPost,
 	loadDotEnv,
 	saveEnvVars,
@@ -281,37 +287,8 @@ async function callApi(req) {
 	};
 }
 
-const ARCHIVE_EXTENSIONS = ['.zip', '.rar', '.7z'];
-const UPLOAD_EXTENSIONS = [...ARCHIVE_EXTENSIONS, '.png', '.jpg', '.jpeg', '.webp', '.gif'];
-/** MIME podle přípony – server kontroluje typ souboru (např. obrázky). */
-const MIME_TYPES = {
-	'.zip': 'application/zip',
-	'.rar': 'application/vnd.rar',
-	'.7z': 'application/x-7z-compressed',
-	'.png': 'image/png',
-	'.jpg': 'image/jpeg',
-	'.jpeg': 'image/jpeg',
-	'.webp': 'image/webp',
-	'.gif': 'image/gif'
-};
-
-/**
- * Lokální soubor smí odejít na server jen s povolenou příponou a mimo skryté
- * soubory/složky – nástroje volá model a text z API (prompt injection) by ho
- * jinak mohl přimět odeslat třeba .env s hesly.
- */
-function assertUploadable(path, allowed = UPLOAD_EXTENSIONS) {
-	// Síťová cesta (\\\\server\\sdílení, //server/…) by při čtení otevřela spojení na cizí
-	// server a na Windows mu poslala přihlašovací hash uživatele
-	if (typeof path !== 'string' || /^[\\/]{2}/.test(path) || path.includes('\0'))
-		throw new Error('Nahrát jde jen soubor z místního disku');
-	const parts = resolvePath(path).split(/[\\/]/);
-	if (parts.some((p) => p.startsWith('.') && p !== '.' && p !== '..'))
-		throw new Error('Skryté soubory a složky (začínající tečkou) nejde nahrát');
-	if (!allowed.includes(extname(path).toLowerCase()))
-		throw new Error(`Nahrát jde jen soubor s příponou ${allowed.join(', ')}`);
-	return path;
-}
+/** Kontroly pro api_request – cesta musí zůstat pod /api tohoto webu. */
+const assertApiPath = (path) => assertApiPathFor(API_URL, path);
 
 /** Multipart: binární pole se zadávají jako cesta k lokálnímu souboru. */
 async function toFormData(values, fileFields = []) {
@@ -439,7 +416,12 @@ function requestFromArgs(tool, args) {
 
 	for (const [key, value] of Object.entries(args ?? {})) {
 		const where = tool.location[key];
-		if (where === 'path') path = path.replace(`{${key}}`, encodeURIComponent(String(value)));
+		if (where === 'path') {
+			// „.“ a „..“ encodeURIComponent nezmění a URL by je vyhodnotila jako cestu výš
+			const segment = encodeURIComponent(String(value));
+			if (segment === '.' || segment === '..') throw new Error(`Neplatný parametr ${key}`);
+			path = path.replace(`{${key}}`, segment);
+		}
 		else if (where === 'query') query[key] = value;
 		else if (where === 'bodyRaw') body = value;
 		else if (where === 'body') (body ??= {})[key.replace(/^body_/, '')] = value;
@@ -490,10 +472,7 @@ const MANUAL_TOOLS = {
 			const path = `/${String(args.path).replace(/^\/?(api\/)?/, '')}`;
 			// Cesta musí zůstat pod /api tohoto webu a přihlašovací endpointy sem nepatří
 			// (k tokenům se model nemá dostat jinak než přes přihlášení uživatele)
-			if (/\.\.|[\\?#]|\/\//.test(path)) throw new Error('Neplatná cesta');
-			if (new URL(`${API_URL}${path}`).origin !== API_ORIGIN) throw new Error('Neplatná cesta');
-			if (/^\/auth(\/|$)/i.test(path))
-				throw new Error('Přihlašovací endpointy nejdou volat přes api_request');
+			assertApiPath(path);
 			return callApi({ method, path, query: args.query, body: args.body });
 		}
 	},
